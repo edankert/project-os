@@ -68,15 +68,6 @@ These files contain detailed rules. Read them when performing the related operat
 - Project derive: tools/skills/project-derive/SKILL.md
 - Design authoring: tools/skills/design-authoring/SKILL.md
 
-## A goal ends when the agent's work is handed over
-
-A Claude Code `/goal` has a separate checker that reads the goal's condition after every turn and keeps the session going until the condition holds. If the condition needs a step only the person can do, such as a manual walk, an acceptance or a decision, the checker can never pass. On 2026-10-30 a project-os-cockpit goal, "implement and test phase-0018 fully", counted Edwin's manual walks as part of "test" and looped for hours after the agent's work was done. During that loop, the cockpit's bar filled with repeat question cards, and Edwin answered the same decision eight times.
-
-- **Word a goal so an agent can meet it.** Name what an agent can finish and check, and end at the hand-over. For example: "PHASE-047's tasks are done, the automated suites pass, and the manual checks are handed to Edwin."
-- **Check the goal when it is set.** If its condition includes a step only the person can do, say so before starting work, and suggest wording like the example above.
-- **When a goal is stuck on the person, stop and say so once.** List what is left, one decision per item, and tell the person that `/goal clear` ends the goal. A bare `/goal` does not end it. Answer each later check with one line.
-- **Before listing what waits on the person, check what they already answered**: the cockpit bar (`.cockpit/cards.json`) and the notes.
-
 ## Project-specific notes
 
 This repo contains the template itself. Documentation under docs/ tracks
