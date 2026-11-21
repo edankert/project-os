@@ -185,6 +185,40 @@ describe('the session runs on the pinned model (TASK-0201)', () => {
     expect(await ui.find({ type: 'Text', text: /This session runs/ })).toBeUndefined()
   })
 
+  // TST-0120 (project-os-cockpit FEAT-0187): a model chosen for the terminal
+  // with ANTHROPIC_MODEL, and run by the session, is not a wrong model.
+  test('a session on the model ANTHROPIC_MODEL chose draws no warning and adds none to the context', async ($, on) => {
+    mock.env(on, { ANTHROPIC_MODEL: 'opus' })
+    world(on, { model: 'claude-opus-5-5', settings: '{"model": "fable"}' })
+    on('prompt.context', () => ({ blocks: [] }))
+    await $.session.start({ cwd: ROOT, surface: null, isInteractive: true } as any)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'project-os', surface: 'terminal', ...BAND })
+    expect(await ui.find({ type: 'Text', text: /This session runs/ })).toBeUndefined()
+    const ctx = await $.prompt.context({ blocks: [] } as any)
+    expect(ctx.blocks.some(b => b.name === 'projectOsModel')).toBe(false)
+  })
+
+  test('the same session with ANTHROPIC_MODEL unset is warned, naming the model and the pin', async ($, on) => {
+    world(on, { model: 'claude-opus-5-5', settings: '{"model": "fable"}' })
+    on('prompt.context', () => ({ blocks: [] }))
+    await $.session.start({ cwd: ROOT, surface: null, isInteractive: true } as any)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'project-os', surface: 'terminal', ...BAND })
+    expect(await ui.find({ type: 'Text', text: /This session runs claude-opus-5-5; this repo pins fable/ })).toBeDefined()
+    const ctx = await $.prompt.context({ blocks: [] } as any)
+    expect(ctx.blocks.some(b => b.name === 'projectOsModel' && b.text.includes('pins fable'))).toBe(true)
+  })
+
+  test('a session that left the model ANTHROPIC_MODEL chose is warned again', async ($, on) => {
+    mock.env(on, { ANTHROPIC_MODEL: 'opus' })
+    world(on, { model: 'claude-sonnet-5-5', settings: '{"model": "fable"}' })
+    await $.session.start({ cwd: ROOT, surface: null, isInteractive: true } as any)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'project-os', surface: 'terminal', ...BAND })
+    expect(await ui.find({ type: 'Text', text: /This session runs claude-sonnet-5-5; this repo pins fable/ })).toBeDefined()
+  })
+
   test('a repo with no pin draws no warning', async ($, on) => {
     world(on, { model: 'claude-sonnet-5-5', settings: '{"hooks": {}}' })
     await $.session.start({ cwd: ROOT, surface: null, isInteractive: true } as any)

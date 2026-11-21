@@ -18,6 +18,8 @@
 //   * A session on the wrong model is named (HC-011, TASK-0201). A resumed
 //     session keeps the model its transcript was saved with, whatever the
 //     repo pins; a warning row above the prompt and a context block say so.
+//     A session that runs the model `ANTHROPIC_MODEL` chose is not warned
+//     about (project-os-cockpit FEAT-0187, TASK-0836).
 //   * The project line above the prompt (HC-012, TASK-0202): the focus item,
 //     its status and phase, the validator's counts and the routing hint, and
 //     the tests and CI segment from tools/scripts/test-status.py (FEAT-0042,
@@ -122,12 +124,30 @@ async function pinnedModel($: EngineInterface): Promise<string | undefined> {
   }
 }
 
+/** The model chosen for this terminal with `ANTHROPIC_MODEL`, or undefined.
+ *  Claude Code ranks it above the repo's pin (project-os-cockpit FEAT-0187,
+ *  checked on 2.1.330), and the cockpit sets it for its terminals. */
+async function chosenModel($: EngineInterface): Promise<string | undefined> {
+  try {
+    // The engine wants the name as a literal here, so it can list what a
+    // module reads.
+    const v = await $.env.get('ANTHROPIC_MODEL')
+    return typeof v === 'string' && v.trim() ? v.trim() : undefined
+  } catch {
+    return undefined
+  }
+}
+
 async function modelWarning($: EngineInterface): Promise<string | undefined> {
   const pin = await pinnedModel($)
   if (!pin) return undefined
   try {
     const model = await $.session.model()
-    return honoursPin(model, pin) ? undefined : wrongModelSentence(model, pin)
+    if (honoursPin(model, pin)) return undefined
+    // The person chose this model for the terminal, and the session runs it.
+    const chosen = await chosenModel($)
+    if (chosen && honoursPin(model, chosen)) return undefined
+    return wrongModelSentence(model, pin)
   } catch {
     return undefined
   }
