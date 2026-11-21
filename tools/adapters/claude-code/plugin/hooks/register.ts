@@ -245,13 +245,13 @@ type Node = { type?: string; props?: Record<string, unknown>; children?: unknown
  *  from next(e) is frozen, so the rest is rebuilt from copies; every other
  *  node, the engine's own included, is kept where it was. `slot` marks where
  *  the first segment stood, so the line can be put back in its place. */
-export function takeSegments(tree: unknown, movable: (segment: unknown) => boolean = () => true): { segments: unknown[]; rest: unknown } {
+export function takeSegments(tree: unknown): { segments: unknown[]; rest: unknown } {
   const segments: unknown[] = []
   const SLOT = { slot: true }
   const walk = (t: unknown): unknown => {
     if (!t || typeof t !== 'object') return t
     const n = t as Node
-    if (typeof n.props?.key === 'string' && SEGMENT.test(n.props.key) && movable(t)) {
+    if (typeof n.props?.key === 'string' && SEGMENT.test(n.props.key)) {
       segments.push(t)
       return segments.length === 1 ? SLOT : undefined
     }
@@ -261,21 +261,17 @@ export function takeSegments(tree: unknown, movable: (segment: unknown) => boole
   return { segments, rest: walk(tree) }
 }
 
-/** Puts `node` where the first segment stood (see takeSegments). With `node`
- *  undefined the slot is dropped, and a tree that was only the slot becomes
- *  undefined. */
+/** Puts `node` where the first segment stood (see takeSegments). */
 function fillSlot(tree: unknown, node: unknown): unknown {
   if (!tree || typeof tree !== 'object') return tree
   if ((tree as { slot?: boolean }).slot === true) return node
   const n = tree as Node
-  return Array.isArray(n.children)
-    ? { ...n, children: n.children.map(c => fillSlot(c, node)).filter(c => c !== undefined) }
-    : tree
+  return Array.isArray(n.children) ? { ...n, children: n.children.map(c => fillSlot(c, node)) } : tree
 }
 
 /** Whether a segment holds only Boxes and Texts. Claude Code 2.1.330 refuses a
- *  row that carries a Button, or any element another plugin answers for, which
- *  its own next(e) did not hand it; such a segment stays in its plugin's row. */
+ *  row that carries a Button another plugin drew, so a segment with a Button,
+ *  or any element other than these two, stays in its plugin's row. */
 export function isPlain(t: unknown): boolean {
   if (typeof t === 'string' || typeof t === 'number') return true
   if (!t || typeof t !== 'object') return false
@@ -284,22 +280,21 @@ export function isPlain(t: unknown): boolean {
   return (n.children ?? []).every(isPlain)
 }
 
-/** A row the line emptied: a Box with nothing in it. */
-const isEmptyBox = (t: unknown): boolean =>
-  !!t && typeof t === 'object' && (t as Node).type === 'Box' && !((t as Node).children?.length)
+/** A row that is one segment of Boxes and Texts, which the line can take. */
+export const isSegmentRow = (t: unknown): boolean =>
+  !!t && typeof t === 'object' && typeof (t as Node).props?.key === 'string' && SEGMENT.test((t as Node).props!.key as string) && isPlain(t)
 
 // ---------------------------------------------------------------------------
 
 /** The line's facts and the module's other state; one Claude session per load. */
 const facts: Facts = {}
 
-/** What another plugin's row of the band gave the line, by plugin, in the
- *  order first seen. Claude Code 2.1.330 asks each plugin for a row of its own,
- *  so another plugin's segment is no longer in the tree beneath this plugin's
- *  row; the line takes it from that plugin's row instead (TASK-0838).
- *  `emptied` says taking the segments left the row with nothing in it, so the
- *  band's list leaves the row out. */
-const theirRows = new Map<string, { segments: unknown[]; json: string; emptied: boolean }>()
+/** Other plugins' rows that are only a segment, in the band's order, drawn at
+ *  the end of the line (TASK-0838). Claude Code 2.1.330 asks each plugin for a
+ *  row of its own, so another plugin's segment is no longer in the tree
+ *  beneath this plugin's row; the band's list of rows (AbovePromptList) is
+ *  where this plugin sees it. */
+let theirSegments: unknown[] = []
 const st: {
   before?: Promise<Fingerprint | undefined>
   /** Whether the turn so far ran a tool: only then can it have written. */
@@ -313,6 +308,9 @@ const st: {
   /** Tool calls running now; a push runs its tests inside one. */
   tools?: number
   polling?: boolean
+  /** The segments last taken from other plugins' rows, as JSON, to redraw
+   *  only when they change. */
+  theirJson?: string
   /** Whether PROJECT_OS_NO_LINE is set, read once: a process's environment
    *  does not change. */
   noLine?: Promise<boolean>
@@ -475,37 +473,8 @@ export const register: Register = on => {
     return warning ? { ...r, blocks: [...r.blocks, { name: 'projectOsModel', text: warning }] } : r
   })
 
-  // Every plugin's row of the band, this plugin's own included: `plugin: '*'`
-  // hears the rows Claude Code asks of other plugins (2.1.330 asks each for its
-  // own), so their segments can join the line.
-  on('ui.render', { component: 'AbovePrompt', plugin: '*' }, async ($, e, next) => {
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const beneath = await next(e)
-    if (e.plugin !== undefined && e.plugin !== $.plugin.name) {
-      const plugin = e.plugin
-      const before = theirRows.get(plugin)?.json ?? '[]'
-      let segments: unknown[] = []
-      let answer: unknown = beneath
-      let emptied = false
-      if (!e.props.hasSurvey && !(await lineOff($))) {
-        const taken = takeSegments(beneath, isPlain)
-        if (taken.segments.length) {
-          segments = taken.segments
-          const rest = fillSlot(taken.rest, undefined)
-          emptied = rest === undefined
-          if (emptied) {
-            const { Box } = $.ui.resolve(e)
-            answer = h(Box, {})
-          } else answer = rest
-        }
-      }
-      const json = JSON.stringify(segments)
-      if (segments.length) theirRows.set(plugin, { segments, json, emptied })
-      else theirRows.delete(plugin)
-      // This plugin's own row may have been drawn before this one: draw it
-      // again with what changed.
-      if (json !== before) $.ui.invalidate('ui.render')
-      return answer as typeof beneath
-    }
     if (e.props.hasSurvey) return beneath
     // A plugin reloaded mid-session hears no session.start.
     if (!st.started) refresh($)
@@ -522,7 +491,7 @@ export const register: Register = on => {
     const { segments, rest } = takeSegments(beneath)
     const line = h(Box, { key: LINE_KEY, flexDirection: 'row' },
       text ? h(Text, { wrap: 'truncate-end' }, text) : null,
-      ...segments, ...[...theirRows.values()].flatMap(r => r.segments))
+      ...segments, ...theirSegments)
     const block = st.warning
       ? h(Box, { flexDirection: 'column' }, h(Text, { color: 'warning', wrap: 'wrap' }, st.warning), line)
       : line
@@ -530,11 +499,25 @@ export const register: Register = on => {
     return h(Box, { flexDirection: 'column' }, rest, block) as typeof beneath
   })
 
-  // The band's rows once drawn: a row whose segments all joined the line is
-  // left out, so it draws no empty row of its own.
-  on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
+  // The band's rows, once every plugin has drawn its own (Claude Code 2.1.330
+  // asks each plugin for a row of its own). A row that is only a segment of
+  // Boxes and Texts is left out of the band, and the segment is drawn at the
+  // end of the line instead. The list sees every row whatever order the
+  // plugins were loaded in, which a hook on another plugin's row does not:
+  // a plugin loaded before this one answers its row above this one's hooks.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
     const rows = e.props.rows
-    const kept = rows.filter(r => !(theirRows.get(r.plugin)?.emptied && isEmptyBox(r.tree)))
-    return kept.length === rows.length ? next(e) : next({ ...e, props: { ...e.props, rows: kept } })
+    const moving = e.props.hasSurvey || (await lineOff($))
+      ? []
+      : rows.filter(r => r.plugin !== $.plugin.name && isSegmentRow(r.tree))
+    const json = JSON.stringify(moving.map(r => [r.plugin, r.tree]))
+    if (json !== (st.theirJson ?? '[]')) {
+      st.theirJson = json
+      theirSegments = moving.map(r => r.tree)
+      // This plugin's own row was drawn before the list: draw it again.
+      $.ui.invalidate('ui.render')
+    }
+    if (!moving.length) return next(e)
+    return next({ ...e, props: { ...e.props, rows: rows.filter(r => !moving.includes(r)) } })
   })
 }

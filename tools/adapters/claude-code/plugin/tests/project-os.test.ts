@@ -302,7 +302,9 @@ describe('the project line (TASK-0202)', () => {
 
   // The test's own ui.render hook draws as another plugin would: Claude Code
   // 2.1.330 asks it for a row of its own (plugin "test"), not beneath this
-  // plugin's row (TASK-0838).
+  // plugin's row (TASK-0838). Here that row's hook sits beneath this plugin's;
+  // in a session a plugin loaded first sits above it, so the line takes the
+  // segment from the band's list of rows, which sees both orders.
   test("another plugin's segment beneath is joined to the end of the line", async ($, on) => {
     world(on, { band: false })
     on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
