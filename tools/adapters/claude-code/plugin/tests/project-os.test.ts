@@ -9,7 +9,7 @@
 
 import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
-import { honoursPin, lineText, modelKey, parseHint, parseSegment, parseValidator, takeSegments } from '../hooks/register.ts'
+import { honoursPin, isPlain, lineText, modelKey, parseHint, parseSegment, parseValidator, takeSegments } from '../hooks/register.ts'
 
 const ROOT = '/repo'
 const HINT_DOING = "project-os: focus item FEAT-0157 is 'doing', phase PHASE-046 (execution): hand a run of more than about ten tool calls to a subagent with the note's path: code to 'implementer', close-out to 'closer', bulk reading to 'scout'. Do a small change here, and check what comes back. New work outside it gets its note first; a multi-item scaffold or an ambiguous ask goes to the 'planner'."
@@ -300,6 +300,9 @@ describe('the project line (TASK-0202)', () => {
     expect(line!.text).not.toContain('validator')
   })
 
+  // The test's own ui.render hook draws as another plugin would: Claude Code
+  // 2.1.330 asks it for a row of its own (plugin "test"), not beneath this
+  // plugin's row (TASK-0838).
   test("another plugin's segment beneath is joined to the end of the line", async ($, on) => {
     world(on, { band: false })
     on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
@@ -311,6 +314,62 @@ describe('the project line (TASK-0202)', () => {
     const ui = await $.ui.mount({ plugin: 'project-os', surface: 'terminal', ...BAND })
     const line = await ui.find({ key: 'project-os:line' })
     expect(line!.text).toMatch(/route: hand over long runs.* · 3 need you$/)
+  })
+
+  test("the other plugin's row is left out once its segment is on the line", async ($, on) => {
+    world(on, { band: false })
+    on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
+      const { Box, Text } = $.ui.resolve(e)
+      return h(Box, { key: 'segment:test', flexDirection: 'row' }, h(Text, {}, ' · 3 need you'))
+    })
+    await $.session.start({ cwd: ROOT, surface: null, isInteractive: true } as any)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'project-os', surface: 'terminal', ...BAND })
+    const drawn = await ui.drawn()
+    expect(JSON.stringify(drawn).split('3 need you').length - 1).toBe(1)
+    // No empty row is left where the other plugin's row was.
+    const empty = (t: any): number => !t || typeof t !== 'object' ? 0
+      : (t.type === 'Box' && !t.children?.length ? 1 : 0) + (t.children ?? []).reduce((n: number, c: any) => n + empty(c), 0)
+    expect(empty(drawn)).toBe(0)
+  })
+
+  test('a segment that is no longer drawn leaves the line', async ($, on) => {
+    world(on, { band: false })
+    let shown = true
+    on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+      const { Box, Text } = $.ui.resolve(e)
+      return shown ? h(Box, { key: 'segment:test', flexDirection: 'row' }, h(Text, {}, ' · 3 need you')) : next(e)
+    })
+    await $.session.start({ cwd: ROOT, surface: null, isInteractive: true } as any)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'project-os', surface: 'terminal', ...BAND })
+    expect((await ui.find({ key: 'project-os:line' }))!.text).toContain('3 need you')
+    shown = false
+    await ui.redraw()
+    expect((await ui.find({ key: 'project-os:line' }))!.text).not.toContain('3 need you')
+  })
+
+  test('a segment holding a Button stays in its own row, which Claude Code requires', async ($, on) => {
+    world(on, { band: false })
+    let pressed = 0
+    on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
+      const { Box, Button, Text } = $.ui.resolve(e)
+      return h(Box, { key: 'segment:test', flexDirection: 'row' }, h(Text, {}, ' · 3 need you'),
+        h(Button, { key: 'test-open', label: 'open', onPress: () => { pressed++ } }))
+    })
+    await $.session.start({ cwd: ROOT, surface: null, isInteractive: true } as any)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'project-os', surface: 'terminal', ...BAND })
+    const line = await ui.find({ key: 'project-os:line' })
+    expect(line!.text).toMatch(/route: hand over long runs$/)
+    await ui.press({ key: 'test-open', plugin: 'test' })
+    expect(pressed).toBe(1)
+  })
+
+  test('only a segment of Boxes and Texts is moved', () => {
+    expect(isPlain({ type: 'Box', props: { key: 'segment:x' }, children: [{ type: 'Text', children: [' · 3'] }] })).toBe(true)
+    expect(isPlain({ type: 'Box', props: { key: 'segment:x' }, children: [{ type: 'Button', props: { key: 'x-open' } }] })).toBe(false)
+    expect(isPlain({ type: 'engine', ref: 1 })).toBe(false)
   })
 
   test('a survey passes through untouched', async ($, on) => {
