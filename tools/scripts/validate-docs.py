@@ -3406,6 +3406,10 @@ def validate_fields_documented(root, grandfathered, report):
 #: Files a citation may name before the repo has them, each with its reason.
 _OPTIONAL_CITATIONS = frozenset({
     "GRANDFATHERED.yaml",   # written the first time a repo grandfathers a finding
+    # A person's own Claude Code settings: on their machine, ignored by git,
+    # never in a clone. HOOKS.md names it, so the check passed on the author's
+    # Mac and failed in CI (project-os-dev TASK-0232).
+    "settings.local.json",
 })
 _CITED_PATH_RE = re.compile(r"`([A-Za-z0-9_.][A-Za-z0-9_./-]*/[A-Za-z0-9_./-]*\.(?:md|py|sh|yaml|yml|json|mjs|base))`")
 _CITED_SECTION_RE = re.compile(r"`([A-Za-z0-9_.][A-Za-z0-9_./-]*\.md)`,?\s+\"([^\"]+)\"")
