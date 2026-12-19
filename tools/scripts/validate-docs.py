@@ -4037,6 +4037,10 @@ def validate_frozen_edits(root, report):
         code, path = parts[0], parts[-1]
         if code.startswith("R100") or code.startswith("A") or code.startswith("D"):
             continue
+        # A ticket is a Markdown note. A changed picture under docs/ is bytes,
+        # not text, and reading it stopped the validator (project-os-dev TASK-0235).
+        if not path.endswith(".md"):
+            continue
         before = parts[1]
         old = _git_out(root, "show", "%s:%s" % (tag, before))
         if old is None:
