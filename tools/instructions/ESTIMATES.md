@@ -29,9 +29,22 @@ Run it from the session's repo root.
 ```
 python3 tools/scripts/estimate.py --minutes 25 --range 15-40 [--item TASK-0239] [--may-need "a permission for the push"]
 python3 tools/scripts/estimate.py --finish     close the open estimate
-python3 tools/scripts/estimate.py --segment    "back ~14:40", "later than expected, was 14:40", or nothing
+python3 tools/scripts/estimate.py --segment    the text for a status line, or nothing
 python3 tools/scripts/estimate.py --show       the saved file
 ```
+
+`--segment` never shows a time that has passed as one still to come:
+
+| Now | It prints |
+|---|---|
+| Up to the expected time | `back ~14:40` |
+| After it, up to the latest time | `any moment, by 15:10` |
+| After the latest time | `12 min over, was 14:40`; from an hour, `1 h 20 min over, was 14:40`. Both count from the expected time |
+| Two hours or more after the expected time, and after the latest time | `overdue, was Tue 14:40` |
+
+A clock time on another day names the day, as in `back ~Wed 02:10`, also in the sentence that saving prints. `overdue` always names it, because a reader stops re-reading that text.
+
+The plugin also uses `--watch SINCE [--waits FROM-TO,...] [--model M]` ("What the plugin watches" below), and adds `--stopped` and `--model` to `--finish`.
 
 `--minutes` and `--range` count from now, and saving prints one sentence with the clock times to tell the person. An `--item` or `--may-need` left out of a revision keeps what was saved; an empty one clears it. The session comes from `CLAUDE_CODE_SESSION_ID` or `--session`; with neither, the script says so and writes nothing.
 
@@ -61,14 +74,23 @@ python3 tools/scripts/estimate.py --show       the saved file
 - `revisions` holds each estimate after the first. An estimate saved after a finished one starts fresh, with a new `started` and no revisions.
 - A reader ignores unknown keys, and shows an unknown `version` as nothing. The script also keeps the first estimate under a `first` key for the history.
 
-`.project-os/estimates/history.jsonl`: one line is appended when an estimate finishes. It holds `session`, `item`, `started`, `finished`, `minutes` (actual), `first` {back, earliest, latest}, `last` {back, earliest, latest} and `revisions` (a count). Nothing reads it yet.
+`.project-os/estimates/history.jsonl`: one line is appended when an estimate finishes. It holds `session`, `item`, `started`, `finished`, `minutes` (actual), `first` {back, earliest, latest}, `last` {back, earliest, latest}, `revisions` (a count) and three keys added later:
+
+- `waited`: the minutes of `minutes` during which the main session's turn stood still for the person. It is `null` when nobody watched the whole job, so 0 means there was no wait.
+- `stopped`: `true` when the person stopped the turn.
+- `model`: the session's model at the end, or `null` when it is not known.
+
+Nothing reads the file yet. A line written before these keys has none of them.
+
+## What the plugin watches
+
+In Claude Code the project-os plugin keeps `.project-os/estimates/<session id>.watch`, which only `--finish` reads: `since` (from when it has seen the session's state), `waits` (pairs of Unix seconds) and `model`. A wait runs while a main turn is running and Claude Code reports a permission prompt, a question dialog, a sandbox request, a goal proposal or a worker's request. A finish counts the part of each wait that falls inside the job. It writes `waited: null` when `since` is later than the job's start, as after a plugin reload, or when the file is missing, as without the plugin.
 
 ## When an estimate finishes
 
-In Claude Code the project-os plugin runs `--finish` when the main session's turn ends, unless a background task is still running or another hook kept the turn going (`../adapters/claude-code/ADAPTER.md`, "What the plugin does"). So for a reader, an open estimate on an idle session means helpers are still working. A tool without the plugin finishes its estimate by running `--finish` itself.
+In Claude Code the project-os plugin runs `--finish` when the main session's turn ends, unless a background task is still running or another hook kept the turn going (`../adapters/claude-code/ADAPTER.md`, "What the plugin does"). A turn the person stopped, with Esc for example, is finished at once and marked `stopped`, also with background tasks running. So for a reader, an open estimate on an idle session means helpers are still working. A tool without the plugin finishes its estimate by running `--finish` itself.
 
 ## Known limits of the first version
 
-- The recorded time is the end of the turn. A permission prompt halfway needs the person earlier.
-- A turn stopped with Esc sends no Stop, so its estimate stays open until the session's next turn ends.
+- A permission prompt from a background helper is counted in `waited` while a main turn is running, although that turn may not be standing still. Between main turns it is not counted.
 - A background task that never ends, such as a development server, keeps the estimate open.
