@@ -12,7 +12,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { honoursPin, isPlain, keptGoing, lineText, modelKey, parseHint, parseSegment, parseValidator, stillRunning, takeSegments } from '../hooks/register.ts'
 
 const ROOT = '/repo'
-const HINT_DOING = "project-os: focus item FEAT-0157 is 'doing', phase PHASE-046 (execution): hand a run of more than about ten tool calls to a subagent with the note's path: code to 'implementer', close-out to 'closer', bulk reading to 'scout'. Do a small change here, and check what comes back. New work outside it gets its note first; a multi-item scaffold or an ambiguous ask goes to the 'planner'."
+const HINT_DOING = "project-os: focus item FEAT-0157 is 'doing', phase PHASE-046 (execution): work over about two minutes goes to a background helper with the note's path (code to 'implementer', close-out to 'closer', bulk reading to 'scout'); then end your turn. Do a small change here, and check what comes back. New work outside it gets its note first; a multi-item scaffold or an ambiguous ask goes to the 'planner'."
 const VALIDATOR = 'ERROR [ITEM-STATUS] TASK-1 drift\nERROR [LINK] x\nERROR [REVIEW-STALE] ADR-1 is accepted\nWARN  [REVIEW-STALE] ADR-2 is accepted\nvalidate-docs: FAIL (notes: FAIL)\n'
 
 type World = {

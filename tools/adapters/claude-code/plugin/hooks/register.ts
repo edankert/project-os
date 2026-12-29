@@ -297,7 +297,10 @@ export const isSegmentRow = (t: unknown): boolean =>
 // When the person is needed again (TASK-0240, ESTIMATES.md)
 
 /** The `background_tasks` statuses that mean a task has ended. Any other
- *  status, `running`, `pending` or one not known, counts as running. */
+ *  status, `running`, `pending` or one not known, counts as running.
+ *  `hooks/close-out-check.sh` reads statuses the same way, but waits only for
+ *  helpers (sub-agents and workflows); this module also counts shell commands,
+ *  because an estimate may wait for one. */
 const ENDED = new Set(['completed', 'failed', 'killed', 'stopped', 'cancelled'])
 
 /** Whether the Stop input lists background work that is still running. A Stop

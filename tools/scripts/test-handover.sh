@@ -5,6 +5,9 @@
 # (handover-reminder.sh) speaks at call N and every 2N after it, counting only
 # the main session's own calls in the current turn, and a Code Mode script
 # once whatever it calls inside; the pin hook
+# (main-edit-warning.sh, HC-015) warns once per turn at the main session's
+# fourth edit call to code files or its first over 80 lines (project-os-dev
+# TASK-0243); the pin hook
 # (agent-model-pin.sh) gives a hand-over the model the routing table names for
 # the main session's model, learned from a fake transcript, ANTHROPIC_MODEL or
 # fake settings files, and denies a call that passes another model (TST-0119,
@@ -45,6 +48,8 @@ hint="$(printf '{"prompt":"x"}' | CLAUDE_PROJECT_DIR="$TMP/doing" bash "$HOOKS/m
 check "hint, execution state: keeps the '(execution):' shape the plugin parses" grep -qF "is 'doing', phase PHASE-0001 (execution): " <<<"$hint"
 check "hint, execution state: names 'implementer', 'closer' and 'scout'" \
   bash -c 'grep -qF "'"'"'implementer'"'"'" <<<"$0" && grep -qF "'"'"'closer'"'"'" <<<"$0" && grep -qF "'"'"'scout'"'"'" <<<"$0"' "$hint"
+check "hint, execution state: states the two-minute rule and ends the turn" \
+  bash -c 'grep -qF "over about two minutes goes to a background helper" <<<"$0" && grep -qF "then end your turn" <<<"$0"' "$hint"
 check "hint, execution state: still sends an ambiguous ask to the 'planner'" grep -qF "'planner'" <<<"$hint"
 lines=$(printf '%s\n' "$hint" | wc -l | tr -d ' ')
 check "hint, execution state: within 3 lines and 600 characters ($lines lines, ${#hint} chars)" test "$lines" -le 3 -a "${#hint}" -le 600
@@ -63,6 +68,7 @@ out="$(remind s1 p1)"
 check "reminder: speaks at call 15" grep -qF "this turn has made 15 tool calls in the main session" <<<"$out"
 check "reminder: speaks as PostToolUse additionalContext" grep -qF '"hookEventName": "PostToolUse", "additionalContext"' <<<"$out"
 check "reminder: names the three agents" grep -qF "hand it to 'implementer', 'closer' or 'scout' now" <<<"$out"
+check "reminder: says to run it in the background and end the turn" grep -qF "run it in the background and end your turn" <<<"$out"
 check "reminder: its output is JSON" python3 -c 'import json,sys; json.loads(sys.argv[1])' "$out"
 silent=1
 for i in $(seq 16 44); do [ -z "$(remind s1 p1)" ] || silent=0; done
@@ -316,6 +322,125 @@ hooks = json.load(open(sys.argv[1]))["hooks"]
 groups = [g for g in hooks.get(sys.argv[3], []) if g.get("matcher", "") == sys.argv[4]]
 sys.exit(0 if any(sys.argv[2] in h.get("command", "") for g in groups for h in g.get("hooks", [])) else 1)
 PY
+
+# -- HC-015: the main session's own code edits (project-os-dev TASK-0243) --------
+check "hooks.json: main-edit-warning.sh runs on PreToolUse for Write|Edit" python3 - "$ROOT/tools/adapters/claude-code/hooks.json" <<'PY'
+import json, sys
+hooks = json.load(open(sys.argv[1]))["hooks"]
+groups = [g for g in hooks["PreToolUse"] if g.get("matcher") == "Write|Edit"]
+sys.exit(0 if any("main-edit-warning.sh" in h["command"] for g in groups for h in g["hooks"]) else 1)
+PY
+check "main-edit-warning.sh is executable" test -x "$HOOKS/main-edit-warning.sh"
+
+PROJ="$TMP/proj"; OUTSIDE="$TMP/outside"; PLACE="$TMP/placeholder"; EDITS="$TMP/edits"
+mkdir -p "$PROJ/src" "$PROJ/docs" "$OUTSIDE" "$PLACE" "$EDITS"
+printf 'template:\n  replace_me: false\nfocus:\n  task: "TASK-0001"\n' > "$PROJ/SNAPSHOT.yaml"
+printf 'template:\n  replace_me: true\n' > "$PLACE/SNAPSHOT.yaml"
+# payload <session> <prompt> <file> <tool> <old or content> <new> [extra json]
+payload() {
+  python3 - "$@" <<'PY'
+import json, sys
+session, prompt, path, tool, a, b = sys.argv[1:7]
+ti = {"file_path": path}
+ti.update({"content": a} if tool == "Write" else {"old_string": a, "new_string": b})
+o = {"session_id": session, "prompt_id": prompt, "tool_name": tool, "tool_input": ti, "hook_event_name": "PreToolUse"}
+if len(sys.argv) > 7:
+    o.update(json.loads(sys.argv[7]))
+print(json.dumps(o))
+PY
+}
+# hookrun [hooks-dir]: the warning on the payload from stdin, in $PROJ.
+hookrun() { env -u PROJECT_OS_MAIN_EDITS TMPDIR="$EDITS" CLAUDE_PROJECT_DIR="$PROJ" ${SET:+"$SET"} bash "${1:-$HOOKS}/main-edit-warning.sh"; }
+# edit_call <session> <prompt> [file] [extra json]: a one-line Edit.
+edit_call() { payload "$1" "$2" "${3:-$PROJ/src/a.py}" Edit a b ${4:+"$4"} | hookrun; }
+# lines <n>: n lines of text.
+lines_of() { seq 1 "$1"; }
+# calls <session> <prompt> <n> [file] [extra json]: the output of n edit calls.
+calls() { local i; for i in $(seq 1 "$3"); do edit_call "$1" "$2" "${4:-}" "${5:-}"; done; }
+
+out="$(calls m1 p1 3)"; check "edit warning: silent for the first three edit calls" test -z "$out"
+out="$(edit_call m1 p1)"
+check "edit warning: speaks at the fourth" grep -qF "code edits by the main session in this turn: 4." <<<"$out"
+check "edit warning: says to hand over to a background implementer and end the turn" \
+  bash -c 'grep -qF "background '"'"'implementer'"'"' with the task note" <<<"$0" && grep -qF "end your turn" <<<"$0" && grep -qF "nearly finished" <<<"$0"' "$out"
+check "edit warning: is PreToolUse additionalContext with no permissionDecision" python3 - "$out" <<'PY'
+import json, sys
+o = json.loads(sys.argv[1])
+h = o["hookSpecificOutput"]
+sys.exit(0 if sorted(o) == ["hookSpecificOutput"] and sorted(h) == ["additionalContext", "hookEventName"] and h["hookEventName"] == "PreToolUse" else 1)
+PY
+out="$(calls m1 p1 4)"; check "edit warning: once per turn, the fifth and later are silent" test -z "$out"
+out="$(calls m1 p2 3)"; check "edit warning: a new prompt_id starts the count again" test -z "$out"
+out="$(edit_call m1 p2)"; check "edit warning: and warns again at its fourth" grep -qF "in this turn: 4." <<<"$out"
+out="$(calls m2 p1 6 "" '{"agent_id":"a1"}')"; check "edit warning: a sub-agent's edits are silent" test -z "$out"
+out="$(calls m2 p1 3)"; check "edit warning: and were not counted" test -z "$out"
+out="$(calls m3 p1 6 "$PROJ/docs/x.md")"; check "edit warning: an exempt path is silent" test -z "$out"
+out="$(calls m3 p1 6 "$PROJ/SNAPSHOT.yaml")"; check "edit warning: SNAPSHOT.yaml is silent" test -z "$out"
+out="$(calls m3 p1 6 "$OUTSIDE/a.py")"; check "edit warning: a file outside every project-os repo is silent" test -z "$out"
+out="$(calls m3 p1 6 "$PLACE/a.py")"; check "edit warning: a template placeholder repo is silent" test -z "$out"
+out="$(calls m3 p1 3)"; check "edit warning: none of those were counted" test -z "$out"
+out="$(calls m4 p1 4 "" '{"tool_use_id":"repl_0000-1"}')"
+check "edit warning: edits inside a Code Mode script count" grep -qF "in this turn: 4." <<<"$out"
+out="$(payload m5 p1 "$PROJ/src/a.py" Write "$(lines_of 80)" "" | hookrun)"
+check "edit warning: a Write of 80 lines is small" test -z "$out"
+out="$(payload m6 p1 "$PROJ/src/a.py" Write "$(lines_of 81)" "" | hookrun)"
+check "edit warning: a Write of 81 lines warns at the first call" grep -qF "in this turn: 1." <<<"$out"
+out="$(payload m7 p1 "$PROJ/src/a.py" Edit "$(lines_of 40)" "$(lines_of 40)" | hookrun)"
+check "edit warning: an Edit of 40 old and 40 new lines is small" test -z "$out"
+out="$(payload m8 p1 "$PROJ/src/a.py" Edit "$(lines_of 41)" "$(lines_of 40)" | hookrun)"
+check "edit warning: old and new text count together" grep -qF "in this turn: 1." <<<"$out"
+out="$(payload m9 p1 "$PROJ/src/a.py" Write "$(for i in $(seq 1 100); do printf '%s' 'print("\n") '; done)" "" | hookrun)"
+check "edit warning: a literal backslash-n in the code is not a new line" test -z "$out"
+out="$(payload m10 p1 "$PROJ/src/a.py" Write 'uses "agent_id" here' "" | { calls m10 p1 3 >/dev/null; hookrun; })"
+check "edit warning: text quoting \"agent_id\" is not a sub-agent's call" grep -qF "in this turn: 4." <<<"$out"
+out="$(SET=PROJECT_OS_MAIN_EDITS=0 calls z1 p1 8)"; check "edit warning: PROJECT_OS_MAIN_EDITS=0 turns it off" test -z "$out"
+out="$(payload z2 p1 "$PROJ/src/a.py" Write "$(lines_of 200)" "" | SET=PROJECT_OS_MAIN_EDITS=0 hookrun)"
+check "edit warning: =0 turns off the line limit too" test -z "$out"
+err="$(SET=PROJECT_OS_MAIN_EDITS=off calls z3 p1 8 2>&1)"; check "edit warning: a value that is not a number turns it off, quietly" test -z "$err"
+out="$(SET=PROJECT_OS_MAIN_EDITS=1 calls z4 p1 1)"; check "edit warning: =1 is silent at the first call" test -z "$out"
+out="$(SET=PROJECT_OS_MAIN_EDITS=1 edit_call z4 p1)"; check "edit warning: =1 speaks at the second" grep -qF "in this turn: 2." <<<"$out"
+err="$(printf 'not json' | hookrun 2>&1)"; rc=$?
+check "edit warning: bad input fails open" test "$rc" -eq 0 -a -z "$err"
+out="$(python3 -c 'import json,sys; print(json.dumps({"session_id": "t1", "prompt_id": "p1", "tool_name": "Write", "tool_input": {"file_path": sys.argv[1], "content": "x\n" * 80}}))' "$PROJ/src/a.py" | hookrun)"
+check "edit warning: 80 lines ending with a newline are still 80" test -z "$out"
+mkdir -p "$TMP/nojq"; printf '#!/bin/sh\nexit 127\n' > "$TMP/nojq/jq"; chmod +x "$TMP/nojq/jq"
+err="$(for i in 1 2 3 4 5; do payload j1 p1 "$PROJ/src/a.py" Edit a b | PATH="$TMP/nojq:$PATH" hookrun 2>&1; done)"
+check "edit warning: a jq that does not run leaves it silent" test -z "$err"
+err="$(payload w2 p1 "$PROJ/src/a.py" Write "$(lines_of 200)" "" | SET=TMPDIR="$TMP/no-such-dir" hookrun 2>&1)"
+check "edit warning: unsaved state stays silent even for a long edit" test -z "$err"
+for missing in session_id prompt_id; do
+  err="$(for i in 1 2 3 4 5; do payload q1 p1 "$PROJ/src/a.py" Edit a b | python3 -c 'import json,sys; o=json.load(sys.stdin); del o[sys.argv[1]]; print(json.dumps(o))' "$missing" | hookrun 2>&1; done)"
+  check "edit warning: input without $missing is silent" test -z "$err"
+done
+err="$(SET=TMPDIR="$TMP/no-such-dir" calls w1 p1 6 2>&1)"; rc=$?
+check "edit warning: a state file it cannot write gives exit 0 and no output" test "$rc" -eq 0 -a -z "$err"
+printf 'p1 junk 0\n' > "$EDITS/project-os-main-edits-c1"
+err="$(calls c1 p1 1 2>&1)"; check "edit warning: a damaged state file starts again, quietly" test -z "$err"
+out="$(calls c1 p1 3)"; check "edit warning: and counts from there" grep -qF "in this turn: 4." <<<"$out"
+calls '../evil/id' p1 1 >/dev/null
+check "edit warning: a session id is sanitised before it names a file" test -f "$EDITS/project-os-main-edits-.._evil_id"
+# Built in Python: 1 MB of text is more than a command line can carry.
+python3 -c 'import json,sys; print(json.dumps({"session_id": "big", "prompt_id": "p1", "tool_name": "Write", "tool_input": {"file_path": sys.argv[1], "content": ("x" * 99 + "\n") * 10500}}))' "$PROJ/src/a.py" > "$TMP/big.json"
+check "edit warning: the large payload is over 1 MB" test "$(wc -c < "$TMP/big.json")" -gt 1000000
+start=$(python3 -c 'import time; print(time.time())')
+out="$(hookrun < "$TMP/big.json")"
+took=$(python3 -c 'import sys,time; print("%.2f" % (time.time() - float(sys.argv[1])))' "$start")
+check "edit warning: a 1 MB Write is judged in under 2 s (took ${took}s)" \
+  bash -c 'grep -qF "in this turn: 1." <<<"$0" && python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) < 2 else 1)" "$1"' "$out" "$took"
+
+# HC-001 and HC-015 read one list of exempt paths. Without that file both allow.
+gate() { printf '{"tool_input":{"file_path":"%s"}}' "$1" | CLAUDE_PROJECT_DIR="$PROJ" bash "${2:-$HOOKS}/document-first-gate.sh"; }
+NOFOCUS="$TMP/nofocus"; mkdir -p "$NOFOCUS/docs"; printf 'focus:\n  task: ""\n' > "$NOFOCUS/SNAPSHOT.yaml"
+check "gate: a code file with no focus is denied" grep -qF '"deny"' <<<"$(gate "$NOFOCUS/a.py")"
+check "gate: an exempt path is allowed" test -z "$(gate "$NOFOCUS/docs/a.py")"
+check "gate: a placeholder repo is allowed" test -z "$(gate "$PLACE/a.py")"
+BARE="$TMP/barehooks"; cp -R "$HOOKS" "$BARE"; rm "$BARE/shared/code-path.sh"
+NOSNAP="$TMP/nosnap"; mkdir -p "$NOSNAP"
+err="$(cd "$NOSNAP" && printf '{"tool_input":{"file_path":"src/a.py"}}' | CLAUDE_PROJECT_DIR="$NOSNAP" bash "$HOOKS/document-first-gate.sh" 2>&1)"
+check "gate: a relative path in a session without SNAPSHOT.yaml is allowed" test -z "$err"
+err="$(gate "$NOFOCUS/a.py" "$BARE" 2>&1)"; check "gate: without shared/code-path.sh the edit is allowed" test -z "$err"
+err="$(for i in 1 2 3 4 5; do payload s1 p1 "$PROJ/src/a.py" Edit a b | hookrun "$BARE" 2>&1; done)"
+check "edit warning: without shared/code-path.sh it is silent" test -z "$err"
 
 # -- --install-hooks adds the template's missing hooks to an existing key -------
 # A hook added to hooks.json used to reach no repo that already had a hooks key:

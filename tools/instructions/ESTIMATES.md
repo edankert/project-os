@@ -10,11 +10,11 @@ tags: [instructions]
 
 # When the person is needed again
 
-At the start of a long turn an agent says when it will need the person again, and saves that time with `tools/scripts/estimate.py`. The line above the Claude Code prompt and the cockpit show it, so the person can plan other work around it. This file defines the rules and the file format, once (project-os-dev FEAT-0045).
+At the start of a long job an agent says when it will need the person again, and saves that time with `tools/scripts/estimate.py`. The line above the Claude Code prompt and the cockpit show it, so the person can plan other work around it. This file defines the rules and the file format, once (project-os-dev FEAT-0045).
 
 ## Rules
 
-- **When.** A turn expected to take over about five minutes starts by telling the person when they are needed again: a clock time on their local clock, a range, and what might need them sooner. Save it in the same step.
+- **When.** A job expected to take over about five minutes starts by telling the person when they are needed again: a clock time on their local clock, a range, and what might need them sooner. Save it in the same step.
 - **What "back" means.** The moment the person is needed again: a question, a permission, or a result to look at. It is not only the moment the work is finished.
 - **Revise** when a task finishes, when a long run starts, or when the range will be missed. Say the new time, or that the old one still holds.
 - **Estimate your own speed**, not a person's. A rough first time is fine.
