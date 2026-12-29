@@ -12,7 +12,7 @@ tags: [instructions, hooks]
 
 These contracts define the checks every project-os workflow must perform at key lifecycle points, independent of which LLM tool drives the session. Each contract states the trigger, the project-os rule it enforces, the check logic, and the failure behavior; `../adapters/<tool>/ADAPTER.md` documents how a given tool implements it. The Claude Code and Codex adapters implement the first eight as session hooks (`../adapters/claude-code/hooks/` and `../adapters/codex/hooks/`). Their tool payloads and support differ, as each adapter documents. The generic path uses `AGENTS.md` instructions plus `tools/agents/*.sh`; pre-commit and CI remain the backstop.
 
-Contract IDs are `HC-001`..`HC-015`. (Earlier revisions of this file used `CHC-00x` codes; the mapping is at the end for downstream docs that still cite them.)
+Contract IDs are `HC-001`..`HC-016`. (Earlier revisions of this file used `CHC-00x` codes; the mapping is at the end for downstream docs that still cite them.)
 
 ## HC-001: Document-first gate
 
@@ -225,6 +225,21 @@ Contract IDs are `HC-001`..`HC-015`. (Earlier revisions of this file used `CHC-0
   5. `PROJECT_OS_MAIN_EDITS` sets how many edit calls are small, 3 by default. `0` or a value that is not a number turns the whole warning off; a repo sets it in `.claude/settings.json` `env`.
 - Implementations: Claude Code `hooks/main-edit-warning.sh`, registered for `PreToolUse` with the matcher `Write|Edit`. It returns `additionalContext` and no `permissionDecision`, so it never refuses an edit and the permission question is unchanged. It uses bash and `jq`, no Python. An edit made through the shell is not seen. Codex has no equivalent: its hook input does not say whether a call came from a subagent.
 - On failure: fail open. Unreadable input, a missing tool, a missing shared file or a state file that cannot be written gives exit 0 with no output.
+- Test: `bash tools/scripts/test-handover.sh`.
+
+## HC-016: The estimate reminder
+
+- Trigger: a background helper finishes, or the main session sets a task note to `done`.
+- Rule: `ESTIMATES.md`, "Rules": the saved time is revised when a task finishes. Reason: the rule alone was not followed. On 2026-12-29 a job of 65 minutes revised its time once, five minutes in, although several tasks and helpers finished after that (project-os-dev TASK-0245). The line above the prompt and the cockpit then show a time nobody has looked at since. It is a contract of its own, not part of HC-013: it has another trigger, and another off switch.
+- Check logic:
+  1. Ignore a call whose hook input contains `"agent_id"`: it is a sub-agent's own. Only the main session estimates.
+  2. A finished helper is a submitted prompt that starts with `<task-notification>` and whose summary begins `Agent "` or `Dynamic workflow "`, whether the helper completed, failed or was killed. A background shell command and a monitor's event send the same tag and are not helpers (HC-006 draws the same line). A prompt of the person's that only quotes the tag is an ordinary prompt.
+  3. A task set to `done` is a `Write` or `Edit` of a `TASK-<number>*.md` file whose reported patch adds the line `status: done` and does not also remove it. When no patch is reported, as a call from a Code Mode script may do, an `Edit` counts when its new text holds that line and its old text does not. A new note written as `done` does not count. An edit made through the shell is not seen.
+  4. Speak only about an open estimate that was last saved two minutes ago or more, and not within two minutes of the last reminder, so that helpers finishing seconds apart are answered once, also when the answer was "it still holds" and nothing was saved. The last reminder's time is kept in `.project-os/estimates/<session id>.reminded`.
+  5. The context says what finished, the saved time and range as local clock times, how long ago it was saved, and to revise it with `estimate.py` or to say that it still holds. When the latest time has passed, it says so and asks for a new one.
+  6. `PROJECT_OS_ESTIMATE_REMINDER=0`, or a value that is not a positive number, turns it off; a repo sets it in `.claude/settings.json` `env`.
+- Implementations: Claude Code `hooks/estimate-reminder.sh`, registered for `UserPromptSubmit` and for `PostToolUse` with the matcher `Write|Edit`. The script only recognises the two events, in plain bash. `tools/scripts/estimate.py --remind` reads the estimate, so the file has one reader, and Python starts only when one of the events happened in a session that has an estimate file. It returns `additionalContext` only, so it never refuses or delays a call. Codex: none. Codex has no estimate in this version (project-os-dev FEAT-0045), so there is nothing to remind about.
+- On failure: fail open. Anything unexpected exits 0 with no output.
 - Test: `bash tools/scripts/test-handover.sh`.
 
 ## Legacy CHC-* code mapping

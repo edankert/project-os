@@ -16,7 +16,7 @@ At the start of a long job an agent says when it will need the person again, and
 
 - **When.** A job expected to take over about five minutes starts by telling the person when they are needed again: a clock time on their local clock, a range, and what might need them sooner. Save it in the same step.
 - **What "back" means.** The moment the person is needed again: a question, a permission, or a result to look at. It is not only the moment the work is finished.
-- **Revise** when a task finishes, when a long run starts, or when the range will be missed. Say the new time, or that the old one still holds.
+- **Revise** when a task finishes, when a long run starts, or when the range will be missed. Say the new time, or that the old one still holds. In Claude Code a hook reminds the main session when a helper finishes and when it sets a task note to `done` (`HOOKS.md`, HC-016).
 - **Estimate your own speed**, not a person's. A rough first time is fine.
 - **Only the main session estimates.** A sub-agent's shell carries the main session's session id, so a sub-agent that ran the script would overwrite the main session's time.
 - **Needed while helpers still run.** When you end a turn with something only the person can answer while sub-agents or background commands are still running, run `estimate.py --finish` first: they are needed now.
@@ -44,13 +44,13 @@ python3 tools/scripts/estimate.py --show       the saved file
 
 A clock time on another day names the day, as in `back ~Wed 02:10`, also in the sentence that saving prints. `overdue` always names it, because a reader stops re-reading that text.
 
-The plugin also uses `--watch SINCE [--waits FROM-TO,...] [--model M]` ("What the plugin watches" below), and adds `--stopped` and `--model` to `--finish`.
+The plugin also uses `--watch SINCE [--waits FROM-TO,...] [--model M]` ("What the plugin watches" below), and adds `--stopped` and `--model` to `--finish`. The hook of HC-016 uses `--remind`.
 
 `--minutes` and `--range` count from now, and saving prints one sentence with the clock times to tell the person. An `--item` or `--may-need` left out of a revision keeps what was saved; an empty one clears it. The session comes from `CLAUDE_CODE_SESSION_ID` or `--session`; with neither, the script says so and writes nothing.
 
 ## The estimate file, format version 1
 
-`.project-os/estimates/<session id>.json`, where any character outside letters, digits, `_`, `.` and `-` in the id becomes `_`. The folder ignores itself in git like the rest of `.project-os/` (`TEST-RUNS.md`, "Where the files are"), and every write is atomic. Readers never write these files.
+`.project-os/estimates/<session id>.json`, where any character outside letters, digits, `_`, `.` and `-` in the id becomes `_`. The folder ignores itself in git like the rest of `.project-os/` (`TEST-RUNS.md`, "Where the files are"), and every write is atomic. Readers never write these files. `<session id>.reminded` beside one holds when the reminder last spoke (HC-016); only `--remind` uses it.
 
 ```json
 {

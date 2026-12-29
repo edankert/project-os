@@ -134,6 +134,168 @@ out="$(speak e4)"
 check "reminder, a second git worktree: does not name estimate.py" bash -c 'grep -qF "tool calls" <<<"$0" && ! grep -qF estimate.py <<<"$0"' "$out"
 rm "$EST/.git"
 
+# -- HC-016: the estimate reminder (project-os-dev TASK-0245) ------------------
+ER="$TMP/er"; mkdir -p "$ER"
+NOTE="$ER/docs/features/x/plan/tasks/TASK-0001-a.md"
+ERF() { printf '%s/.project-os/estimates/%s.json' "$ER" "$1"; }
+# open_est <session> [minutes since the save]: an estimate by estimate.py itself,
+# 30 minutes (20-45), dated back.
+open_est() {
+  python3 "$ROOT/tools/scripts/estimate.py" --repo-root "$ER" --session "$1" --minutes 30 --range 20-45 >/dev/null
+  age_est "$1" "${2:-18}"
+}
+# age_est <session> <minutes>: date the last save back, and forget any reminder.
+age_est() {
+  rm -f "$ER/.project-os/estimates/$1.reminded"
+  python3 - "$(ERF "$1")" "$2" <<'PY'
+import json, sys, time
+path, ago = sys.argv[1], int(sys.argv[2])
+data = json.load(open(path))
+data["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago * 60))
+json.dump(data, open(path, "w"), indent=1)
+PY
+}
+remind_est() { CLAUDE_PROJECT_DIR="$ER" bash "$HOOKS/estimate-reminder.sh"; }
+# note_prompt <session> <summary> [prefix] [extra json key, value]
+note_prompt() {
+  python3 - "$@" <<'PY' | remind_est
+import json, sys
+session, summary = sys.argv[1:3]
+prefix = sys.argv[3] if len(sys.argv) > 3 else ""
+body = "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>%s</summary>\n</task-notification>" % summary
+data = {"session_id": session, "prompt_id": "p", "hook_event_name": "UserPromptSubmit", "prompt": prefix + body}
+if len(sys.argv) > 5:
+    data[sys.argv[4]] = sys.argv[5]
+print(json.dumps(data, separators=(",", ":")))
+PY
+}
+helper() { note_prompt "$1" 'Agent "Implement TASK-0001" finished'; }
+# edited <session> <old> <new> [shape] [file] [tool] [extra key, value]: a
+# PostToolUse input. Shapes: patch (a direct call), bare (no patch, as a call
+# from a Code Mode script may report), create (a Write of a new file).
+edited() {
+  python3 - "$@" <<'PY' | remind_est
+import json, sys
+session, old, new, shape, path, tool = (sys.argv[1:] + [None] * 6)[:6]
+shape, tool = shape or "patch", tool or "Edit"
+ti = {"file_path": path}
+ti.update({"content": new} if tool == "Write" else {"old_string": old, "new_string": new})
+resp = {"filePath": path, "userModified": False}
+if shape == "create":
+    resp = {"type": "create", "filePath": path, "content": new, "structuredPatch": []}
+elif shape == "patch":
+    lines = [" id: TASK-0001"] + ["-" + l for l in old.split("\n")] + ["+" + l for l in new.split("\n")]
+    resp.update(originalFile=old, structuredPatch=[{"oldStart": 1, "lines": lines}])
+data = {"session_id": session, "hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": ti, "tool_response": resp}
+if len(sys.argv) > 8:
+    data[sys.argv[7]] = sys.argv[8]
+print(json.dumps(data, separators=(",", ":")))
+PY
+}
+done_edit() { edited "$1" 'status: doing' 'status: done' "${2:-patch}" "$NOTE"; }
+says() { grep -qF -- "$2" <<<"$1"; }
+
+open_est h1
+before="$(cat "$(ERF h1)")"
+out="$(helper h1)"
+check "estimate reminder: a finished helper brings it" says "$out" "project-os: A helper finished. The saved time is back ~"
+check "estimate reminder: it is UserPromptSubmit additionalContext, as JSON" python3 -c 'import json,sys; o=json.loads(sys.argv[1])["hookSpecificOutput"]; assert o["hookEventName"]=="UserPromptSubmit" and o["additionalContext"]' "$out"
+check "estimate reminder: names the three local times and the age of the save" python3 - "$out" "$(ERF h1)" <<'PY'
+import calendar, json, sys, time
+data = json.load(open(sys.argv[2]))
+def clock(key):
+    then = time.localtime(calendar.timegm(time.strptime(data[key], "%Y-%m-%dT%H:%M:%SZ")))
+    return time.strftime("%H:%M" if then[:3] == time.localtime()[:3] else "%a %H:%M", then)
+want = "back ~%s (%s–%s), last set 18 min ago" % (clock("back"), clock("earliest"), clock("latest"))
+assert want in json.loads(sys.argv[1])["hookSpecificOutput"]["additionalContext"], want
+PY
+check "estimate reminder: says how to revise, or that it still holds" says "$out" "Revise it with python3 tools/scripts/estimate.py --minutes N --range LO-HI, or say that it still holds."
+check "estimate reminder: the estimate file is left as it was" test "$(cat "$(ERF h1)")" = "$before"
+out="$(helper h1)"; check "estimate reminder: a second helper seconds later says nothing" test -z "$out"
+printf '%s\n' "$(($(date +%s) - 180))" > "$ER/.project-os/estimates/h1.reminded"
+out="$(helper h1)"; check "estimate reminder: it speaks again three minutes later, also with nothing saved" says "$out" "A helper finished."
+open_est h2 1; out="$(helper h2)"; check "estimate reminder: silent for an estimate saved a minute ago" test -z "$out"
+age_est h2 3; out="$(helper h2)"; check "estimate reminder: speaks three minutes after the save" says "$out" "last set 3 min ago"
+open_est h3; out="$(note_prompt h3 'Dynamic workflow "review" completed')"
+check "estimate reminder: a finished workflow is a helper" says "$out" "A helper finished."
+open_est h4
+out="$(note_prompt h4 'Background command "npm test" completed (exit code 0)')"
+check "estimate reminder: a background shell command is not a helper" test -z "$out"
+out="$(note_prompt h4 'Monitor event: "the log"')"; check "estimate reminder: a monitor's event is not a helper" test -z "$out"
+out="$(printf '{"session_id":"h4","hook_event_name":"UserPromptSubmit","prompt":"how far is it?"}' | remind_est)"
+check "estimate reminder: an ordinary prompt brings none" test -z "$out"
+out="$(note_prompt h4 'Agent "x" finished' 'What does this mean: ')"
+check "estimate reminder: a prompt that only quotes a notification brings none" test -z "$out"
+out="$(note_prompt h4 'Agent "x" finished' '' agent_id a9)"
+check "estimate reminder: a sub-agent's prompt is silent" test -z "$out"
+for off in 0 off; do
+  out="$(PROJECT_OS_ESTIMATE_REMINDER=$off helper h4)"; check "estimate reminder: PROJECT_OS_ESTIMATE_REMINDER=$off turns it off" test -z "$out"
+done
+out="$(helper h4)"; check "estimate reminder: and none of those used up the reminder" says "$out" "A helper finished."
+out="$(helper h-none)"; check "estimate reminder: no estimate, no reminder" test -z "$out"
+open_est h5; python3 "$ROOT/tools/scripts/estimate.py" --repo-root "$ER" --session h5 --finish
+age_est h5 18; out="$(helper h5)"; check "estimate reminder: a finished estimate brings none" test -z "$out"
+open_est h6; python3 - "$(ERF h6)" <<'PY'
+import json, sys, time
+data = json.load(open(sys.argv[1]))
+for key, ago in (("earliest", 30), ("back", 20), ("latest", 10)):
+    data[key] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago * 60))
+json.dump(data, open(sys.argv[1], "w"), indent=1)
+PY
+out="$(helper h6)"
+check "estimate reminder: a passed latest time is said to have passed" says "$out" "), has passed; it was last set 18 min ago."
+check "estimate reminder: and then it does not offer that the time still holds" bash -c '! grep -qF "still holds" <<<"$0"' "$out"
+open_est h7; printf 'gitdir: /x/.git/worktrees/two\n' > "$ER/.git"
+out="$(helper h7)"; check "estimate reminder: silent in a second git worktree" test -z "$out"
+rm "$ER/.git"
+
+open_est t1; out="$(done_edit t1)"
+check "estimate reminder: a task note set to done brings it" says "$out" "project-os: A task is done. The saved time is back ~"
+check "estimate reminder: as PostToolUse additionalContext" python3 -c 'import json,sys; assert json.loads(sys.argv[1])["hookSpecificOutput"]["hookEventName"]=="PostToolUse"' "$out"
+open_est t2; out="$(done_edit t2 bare)"
+check "estimate reminder: also for an edit that reports no patch" says "$out" "A task is done."
+open_est t3; out="$(edited t3 $'a: 1\nstatus: review\nb' $'a: 1\nstatus: "done"  # ok\nb' bare "$NOTE")"
+check "estimate reminder: no patch, a longer edit, a quoted value with a comment" says "$out" "A task is done."
+open_est t4; out="$(edited t4 'doing' 'done' patch "$NOTE")"
+check "estimate reminder: a patch without its added line stays quiet" test -z "$out"
+out="$(edited t4 'status: doing' $'status: done' patch "$NOTE" Write)"
+check "estimate reminder: a Write that changes the status brings it" says "$out" "A task is done."
+open_est t5
+for case in "patch|status: done|status: done" "bare|status: done|status: done" "patch|status: doing|status: review" "bare|status: doing|status: review" \
+  "bare|x|status: done is what that means" "bare|- [ ] box|- [x] box"; do
+  IFS='|' read -r shape old new <<<"$case"
+  out="$(edited t5 "$old" "$new" "$shape" "$NOTE")"
+  check "estimate reminder: no transition to done, $shape, '$old' to '$new'" test -z "$out"
+done
+out="$(edited t5 '' 'status: done' create "$NOTE" Write)"
+check "estimate reminder: a new note written as done brings none" test -z "$out"
+out="$(edited t5 'status: doing' 'status: done' patch "$ER/docs/issues/ISS-0001-a.md")"
+check "estimate reminder: an issue note is not a task note" test -z "$out"
+out="$(edited t5 'status: doing' 'status: done' patch "$NOTE" Bash)"
+check "estimate reminder: another tool brings none" test -z "$out"
+out="$(edited t5 'status: doing' 'status: done' patch "$NOTE" Edit agent_id a9)"
+check "estimate reminder: a sub-agent setting a task done is silent" test -z "$out"
+out="$(done_edit t5)"; check "estimate reminder: and the main session's edit then speaks" says "$out" "A task is done."
+out="$(helper t5)"; check "estimate reminder: a helper finishing seconds after a done task says nothing more" test -z "$out"
+out="$(done_edit t-none)"; check "estimate reminder: a task done without an estimate brings none" test -z "$out"
+err="$(printf 'not json' | remind_est 2>&1)"; rc=$?
+check "estimate reminder: bad input fails open" test "$rc" -eq 0 -a -z "$err"
+open_est f1; printf '{"finished": nul' > "$(ERF f1)"
+err="$(helper f1 2>&1)"; rc=$?
+check "estimate reminder: a damaged estimate file fails open" test "$rc" -eq 0 -a -z "$err"
+open_est f2; mkdir -p "$TMP/nopy"; printf '#!/bin/sh\nexit 127\n' > "$TMP/nopy/python3"; chmod +x "$TMP/nopy/python3"
+input="$(printf '{"session_id":"f2","prompt":"<task-notification><summary>Agent \\"x\\" finished</summary>"}')"
+err="$(PATH="$TMP/nopy:$PATH" remind_est <<<"$input" 2>&1)"; rc=$?
+check "estimate reminder: a python3 that does not run fails open" test "$rc" -eq 0 -a -z "$err"
+check "estimate reminder: (the same input speaks with python3)" says "$(remind_est <<<"$input")" "A helper finished."
+check "hooks.json: estimate-reminder.sh runs on UserPromptSubmit and on PostToolUse Write|Edit, and nowhere else" python3 - "$ROOT/tools/adapters/claude-code/hooks.json" <<'PY'
+import json, sys
+hooks = json.load(open(sys.argv[1]))["hooks"]
+got = sorted((e, g.get("matcher", "")) for e in hooks for g in hooks[e] for h in g["hooks"] if "estimate-reminder.sh" in h["command"])
+assert got == [("PostToolUse", "Write|Edit"), ("UserPromptSubmit", "")], got
+PY
+check "estimate-reminder.sh is executable" test -x "$HOOKS/estimate-reminder.sh"
+
 # -- The generator writes five agents -----------------------------------------
 GEN="$TMP/gen"; mkdir -p "$GEN/tools/skills"
 python3 "$ROOT/tools/scripts/generate-adapters.py" --repo-root "$GEN" >/dev/null 2>&1
