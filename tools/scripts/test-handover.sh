@@ -103,6 +103,31 @@ check "reminder: bad input fails open" test "$rc" -eq 0 -a -z "$out"
 for i in $(seq 1 15); do remind '../evil/id' p1 >/dev/null; done
 check "reminder: a session id is sanitised before it names a file" bash -c '[ ! -e "$0/../evil" ] && ls "$0" | grep -q "project-os-handover-.._evil_id"' "$STATE"
 
+# It names estimate.py only when the session has no open estimate. The estimate
+# files are written by estimate.py itself, so the two agree on the format.
+EST="$TMP/estrepo"; mkdir -p "$EST"
+estimate() { python3 "$ROOT/tools/scripts/estimate.py" --repo-root "$EST" "$@"; }
+# speak <session>: the reminder's output at its first speaking call, in $EST.
+speak() { CLAUDE_PROJECT_DIR="$EST" PROJECT_OS_HANDOVER_AFTER=1 remind "$1" p1; }
+out="$(speak e1)"
+check "reminder, no estimate: names estimate.py" grep -qF "tools/scripts/estimate.py --minutes" <<<"$out"
+check "reminder, no estimate: its output is still JSON" python3 -c 'import json,sys; json.loads(sys.argv[1])' "$out"
+estimate --session e2 --minutes 25 --range 15-40 --may-need 'a "finished": null in the text' >/dev/null
+out="$(speak e2)"
+check "reminder, open estimate: still speaks" grep -qF "made 1 tool calls" <<<"$out"
+check "reminder, open estimate: does not name estimate.py" bash -c '! grep -qF estimate.py <<<"$0"' "$out"
+estimate --session e3 --minutes 25 --range 15-40 --may-need 'a "finished": null in the text' >/dev/null
+estimate --session e3 --finish
+out="$(speak e3)"
+check "reminder, finished estimate: names estimate.py, whatever its text quotes" grep -qF "estimate.py --minutes" <<<"$out"
+estimate --session 'a/b' --minutes 5 --range 4-6 >/dev/null
+out="$(speak 'a/b')"
+check "reminder, an id with a slash: finds the file estimate.py named" bash -c '! grep -qF estimate.py <<<"$0"' "$out"
+printf 'gitdir: /x/.git/worktrees/two\n' > "$EST/.git"
+out="$(speak e4)"
+check "reminder, a second git worktree: does not name estimate.py" bash -c 'grep -qF "tool calls" <<<"$0" && ! grep -qF estimate.py <<<"$0"' "$out"
+rm "$EST/.git"
+
 # -- The generator writes five agents -----------------------------------------
 GEN="$TMP/gen"; mkdir -p "$GEN/tools/skills"
 python3 "$ROOT/tools/scripts/generate-adapters.py" --repo-root "$GEN" >/dev/null 2>&1
