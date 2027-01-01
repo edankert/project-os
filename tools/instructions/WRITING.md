@@ -39,7 +39,7 @@ Steven Pinker calls this the *curse of knowledge*: once you have chunked an idea
 
 A note states what was decided, reported or required, in plain words of its own, with the date and, where it matters, the version and the device. It holds no direct quote of a person who works on the project, and does not say that a person said, asked, wanted or chose something. Reason: a private repository may be published later.
 
-Not `Edwin, 21:54: "this is still not right, the line jumps"` but `Reported 2026-12-29 on 0.0.54: the line jumps when it is released. Tried on a Manta.`
+Not `Sam, 21:54: "this is still not right, the line jumps"` but `Reported 2026-12-29 on 0.0.54: the line jumps when it is released. Tried on a Manta.`
 
 - **Where it applies:** notes, `SNAPSHOT.yaml`, `CLAUDE.md`, comments in code, commit messages, release pages and every other text that can become public.
 - **What stays as it is:** screen texts, log lines, error messages, file names and quotations from outside documentation. A person's full name stays where a licence, a README or an author field needs it. Dates, clock times and project names may stay.
