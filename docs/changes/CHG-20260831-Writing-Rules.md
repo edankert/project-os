@@ -5,8 +5,8 @@ title: "Agents now have a rule for writing prose a reader can follow, not just p
 status: merged
 owner: user:edwin
 created: 2026-08-31
-updated: 2026-08-31
-source: ["Edwin, 2026-08-31, reporting feedback from more than one reader: the writing is 'at a very high level of abstraction, which makes it very difficult to understand'"]
+updated: 2027-01-01
+source: ["Chat, 2026-08-31, feedback from more than one reader that the writing was too abstract to follow"]
 commit: ""
 pr: ""
 impacts: ["tools/instructions/WRITING.md (new)", "AGENTS.md startup step 6", "CLAUDE.md reference list", "docs/STYLEGUIDE.md"]
@@ -21,7 +21,7 @@ related: ["[[INSTR-MARKDOWN]]"]
 
 The template told agents how to **format** Markdown and never told them how to **write** it. `MARKDOWN.md` covers line wrapping and formatter settings. Nothing covered whether a human could follow the result, and the result had drifted a long way from readable.
 
-A maintainer reported it on 2026-08-31, and said other readers had said the same: the prose sits "at a very high level of abstraction, which makes it very difficult to understand".
+Reported on 2026-08-31 by more than one reader: the prose was so abstract that it was very hard to understand.
 
 The diagnosis is that the failure mode is compression, not length. Real examples from one repo's commit log:
 

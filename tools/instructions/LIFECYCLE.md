@@ -39,6 +39,7 @@ When the project uses phases (`../../docs/PHASES.md`):
 ## Mandatory Automated Documentation
 - **No orphaned code**: every code change to behaviour, an API or a dependency has a task under `docs/features/<slug>/plan/tasks/`. Typo, comment, formatting and documentation-only changes are exempt.
 - **Notes are the source of state** (ADR-0009): write a status once, in the note. `tools/scripts/sync-snapshot.py` copies statuses, `counters` and `metrics.counts` into the snapshot at pre-commit; CI runs its `--check`.
+- **No words of a person**: a note, a code comment and a commit message state what was decided or reported in plain words, with no quote and no "X said or wanted" (`WRITING.md`, "No words of a person"; validator OWNER-WORDS).
 - **Counters rise on their own**: allocating an ID means creating a note, and a deleted note never frees its number.
 - **Write a relationship once, on the child** (`parent:`, `phase:`); with `retention.derive_lists` the sync writes reverse lists and live tasks' snapshot entries (ADR-0048). Other membership and `note:` prose stay yours; `goal:` comes from the note (ADR-0018).
 

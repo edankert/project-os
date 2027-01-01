@@ -5,8 +5,8 @@ title: "A release that was prepared and will not ship gets a status of its own â
 status: merged
 owner: user:edwin
 created: 2026-09-08
-updated: 2026-09-08
-source: ["project-os-cockpit FEAT-0145 â€” Edwin, 2026-09-08: 'Create Release (Update and delete release should also be possible)'"]
+updated: 2027-01-01
+source: ["project-os-cockpit FEAT-0145, chat, 2026-09-08: creating, updating and deleting a release must be possible"]
 commit: ""
 pr: ""
 impacts: ["tools/instructions/STATUSES.md", "tools/scripts/validate-docs.py"]

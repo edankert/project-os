@@ -5,7 +5,7 @@ title: "A test with a command: records no verdict; CI is the verdict"
 status: merged
 owner: user:edwin
 created: 2026-09-03
-updated: 2026-09-03
+updated: 2027-01-01
 source: ["project-os-dev ADR-0025, FEAT-0028, TASK-0106 to TASK-0109", "project-os-dev ISS-0046, ISS-0048 rows 1, 3 and 30"]
 commit: "a8694f0, 3d67f11, 87b64cf, b5e8f9f, 293e5a2"
 pr: ""
@@ -22,7 +22,7 @@ related: ["[[INSTR-STATUSES]]", "[[INSTR-TESTING]]", "[[CHG-20260903-Instruction
 
 ## Summary
 
-A test note that carries a `command:` no longer holds a verdict. The runner runs it and reports; the CI seed runs the runner after the validator, so a failing command is a red build; the validator treats such a test as settled by CI in the verification gate. STATUSES.md and TESTING.md had said this since cockpit ADR-0038; the test template, SCHEMAS.md, the runner, the test-authoring skill and the release-verification skill still followed ADR-0010, under which the runner stamped `passing` or `failing`, `last_run:` and `exit_code:` onto the note. Edwin chose the no-verdict model on 2026-09-03 (project-os-dev ADR-0025), and everything follows it now.
+A test note that carries a `command:` no longer holds a verdict. The runner runs it and reports; the CI seed runs the runner after the validator, so a failing command is a red build; the validator treats such a test as settled by CI in the verification gate. STATUSES.md and TESTING.md had said this since cockpit ADR-0038; the test template, SCHEMAS.md, the runner, the test-authoring skill and the release-verification skill still followed ADR-0010, under which the runner stamped `passing` or `failing`, `last_run:` and `exit_code:` onto the note. The no-verdict model was decided on 2026-09-03 (project-os-dev ADR-0025), and everything follows it now.
 
 ## Impact
 
