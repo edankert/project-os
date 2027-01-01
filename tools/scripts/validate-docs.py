@@ -2729,8 +2729,8 @@ def validate_review_and_issue_fields(note_index, grandfathered, report):
 
     ISSUE-QUESTION: such an issue that says it waits on the owner carries a
     `question:` with the question, its options and a recommendation. Measured
-    2026-09-18: 16 open issues in your-trainer said they waited on Edwin, and
-    most did not state a question he could answer.
+    2026-09-18: 16 open issues in your-trainer said they waited on the owner,
+    and most did not state a question the owner could answer.
     """
     seen = set()
     for note_id, (path, fm) in sorted(note_index.items()):
